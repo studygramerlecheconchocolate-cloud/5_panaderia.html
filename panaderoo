@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>La Panadería del Profesor Pan</title>
+    <!-- Carga de Tailwind CSS para un diseño rápido y responsivo -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Carga de Tone.js para la música y efectos de sonido -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <style>
+        /* Estilos base */
+        body {
+            background-color: #fef3c7; /* Amarillo suave, como harina o masa */
+            font-family: 'Inter', sans-serif;
+            min-height: 100vh;
+        }
+
+        /* Estilos de Botones (Big and Touchable) */
+        .game-button {
+            padding: 0.8rem 1.5rem;
+            font-size: 1.1rem;
+            font-weight: 800;
+            border-radius: 1rem;
+            box-shadow: 0 5px 0 0 rgba(0, 0, 0, 0.3);
+            transition: all 0.1s;
+        }
+        .game-button:active {
+            transform: translateY(5px);
+            box-shadow: none;
+        }
+
+        /* Estilo para la Cámara de Fermentación (El horno) */
+        .fermentation-chamber {
+            width: 100%;
+            max-width: 300px;
+            height: 300px;
+            background-color: #fdf6e9; /* Interior claro */
+            border: 8px solid #a16207; /* Borde marrón de madera */
+            border-radius: 1rem;
+            box-shadow: 0 10px 20px rgba(0, 0, 0, 0.3);
+            position: relative;
+            margin: 20px auto;
+            display: flex;
+            align-items: flex-end; /* La masa empieza en el fondo */
+            justify-content: center;
+            overflow: hidden;
+        }
+
+        /* Estilo de la Masa (Visualización del subproducto CO2) */
+        .dough {
+            width: 90%;
+            background-color: #fde68a; /* Color de masa */
+            border: 2px solid #a16207;
+            border-radius: 50% 50% 10px 10px;
+            transition: height 0.5s ease-out, background-color 0.5s;
+            position: absolute;
+            bottom: 0;
+        }
+        
+        /* Estilo para la imagen dentro de la masa */
+        #dough-image {
+            width: 96px; /* w-24 */
+            height: 96px; /* h-24 */
+            object-fit: contain;
+            transition: opacity 0.5s;
+        }
+
+        .modal-bg {
+            background-color: rgba(0, 0, 0, 0.6);
+        }
+    </style>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                }
+            }
+        }
+    </script>
+</head>
+<body class="p-4 flex flex-col items-center">
+
+    <!-- Configuración inicial de Firebase (Obligatorio en este entorno) -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        let db, auth;
+
+        window.addEventListener('load', async () => {
+            try {
+                const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+                if (firebaseConfig) {
+                    const app = initializeApp(firebaseConfig);
+                    db = getFirestore(app);
+                    auth = getAuth(app);
+                    const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+                    if (initialAuthToken) {
+                        await signInWithCustomToken(auth, initialAuthToken);
+                    } else {
+                        await signInAnonymously(auth);
+                    }
+                } else {
+                    console.warn("Firebase config not found. Running simulation only.");
+                }
+            } catch (error) {
+                console.error("Error initializing Firebase:", error);
+            }
+        });
+    </script>
+
+    <h1 class="text-3xl font-extrabold text-orange-800 my-4 text-center">La Panadería del Profesor Pan</h1>
+
+    <!-- IMAGEN DE TÍTULO -->
+    <img 
+        src="https://i.pinimg.com/736x/8f/d0/02/8fd0021bc0b8b3d4af0b735539b946e6.jpg" 
+        alt="Logo de Papa's Pizzeria" 
+        class="w-32 h-32 rounded-full shadow-xl mb-6 border-4 border-amber-600 object-cover"
+        onerror="this.onerror=null; this.src='https://placehold.co/128x128/a16207/ffffff?text=Logo+Panaderia'"
+    >
+    <!-- FIN IMAGEN DE TÍTULO -->
+
+    <!-- Botón de Mute/Unmute -->
+    <div class="w-full max-w-lg flex justify-end mb-4">
+        <button id="music-toggle-btn" class="game-button bg-teal-500 hover:bg-teal-600 text-white shadow-teal-700/50 text-sm py-2 px-4">
+            🎵 Música ON
+        </button>
+    </div>
+
+    <!-- Tarjeta de Estado y Orden -->
+    <div class="w-full max-w-lg bg-white p-4 rounded-xl shadow-lg mb-6 border-b-4 border-amber-600">
+        <h2 class="text-2xl font-bold mb-2 text-amber-700">📋 Orden Actual:</h2>
+        <div id="order-display" class="text-lg text-gray-700">
+            <p>Tipo: <span id="dough-type" class="font-semibold text-red-600">--</span></p>
+            <p>Meta de Temp. (Precisa): <span id="target-temp" class="font-semibold">--</span></p>
+            <p>Tiempo Máximo (Preciso): <span id="target-time" class="font-semibold">--</span></p>
+        </div>
+    </div>
+
+    <!-- Cámara de Fermentación -->
+    <div class="fermentation-chamber">
+        <!-- VISUALIZACIÓN DE LA MASA -->
+        <div id="dough" class="dough h-1/4">
+            <div class="absolute inset-0 flex items-center justify-center pointer-events-none">
+                <!-- ETIQUETA DE IMAGEN DENTRO DE LA MASA -->
+                <img id="dough-image" src="" alt="Masa de Pan" class="w-24 h-24 object-contain opacity-70 transition-opacity duration-500">
+            </div>
+        </div>
+        <!-- Indicador de Temperatura y Tiempo -->
+        <div class="absolute top-2 left-2 bg-white/70 p-2 rounded-lg shadow-md">
+            <p class="text-sm font-bold text-gray-600">🌡️ Temp:</p>
+            <p id="temp-display" class="text-xl font-mono text-red-600">25°C</p>
+        </div>
+        <div class="absolute top-2 right-2 bg-white/70 p-2 rounded-lg shadow-md">
+            <p class="text-sm font-bold text-gray-600">⏱️ Tiempo:</p>
+            <p id="time-display" class="text-xl font-mono text-indigo-600">0s</p>
+        </div>
+    </div>
+
+    <!-- Controles -->
+    <div class="w-full max-w-lg flex justify-around space-x-4 my-6">
+        <button id="temp-down" class="game-button bg-blue-500 hover:bg-blue-600 text-white shadow-blue-700/50 flex-1" disabled>
+            ❄️ Enfriar (-1°C)
+        </button>
+        <button id="temp-up" class="game-button bg-red-500 hover:bg-red-600 text-white shadow-red-700/50 flex-1" disabled>
+            🔥 Calentar (+1°C)
+        </button>
+    </div>
+
+    <!-- Botones de Acción -->
+    <div class="w-full max-w-lg flex flex-col space-y-4">
+        <button id="new-order-btn" class="game-button bg-green-500 hover:bg-green-600 text-white shadow-green-700/50">
+            🎉 Iniciar Nueva Orden
+        </button>
+        <button id="stop-btn" class="game-button bg-purple-500 hover:bg-purple-600 text-white shadow-purple-700/50" disabled>
+            🛑 Hornear y Entregar
+        </button>
+        <button id="show-instructions" class="game-button bg-yellow-500 hover:bg-yellow-600 text-gray-800 shadow-yellow-700/50">
+            📚 Instrucciones y Ciencia
+        </button>
+    </div>
+
+    <!-- Feedback del Resultado y Calificación -->
+    <div id="result-feedback" class="w-full max-w-lg bg-white p-6 rounded-xl shadow-2xl mt-8 hidden border-t-4 border-teal-500">
+        <h3 class="text-2xl font-bold mb-4 text-center text-teal-700">🧾 Reporte de Calidad del Pan</h3>
+        
+        <!-- IMAGEN DE RESULTADO FINAL -->
+        <img id="result-image" src="" alt="Resultado de la Calidad del Pan" class="w-48 h-48 mx-auto my-4 rounded-lg object-cover shadow-md" onerror="this.style.display='none';">
+
+        <p class="text-lg"><span class="font-semibold">CO2 (Gasificación / Volumen):</span> <span id="co2-result" class="font-mono text-green-700"></span></p>
+        <p class="text-lg"><span class="font-semibold">Ácidos Orgánicos (Sabor/Acidez):</span> <span id="acid-result" class="font-mono text-green-700"></span></p>
+        <!-- Eliminado: Subproductos Indeseados (Sabor off-flavor) -->
+
+        <p class="text-2xl font-extrabold mt-6 text-center p-3 rounded-lg" id="final-message"></p>
+    </div>
+
+    <!-- Modal de Instrucciones y Contenido Científico -->
+    <div id="instructions-modal" class="fixed inset-0 z-50 flex items-center justify-center p-4 modal-bg hidden">
+        <div class="bg-white rounded-xl shadow-2xl max-w-xl w-full p-6 m-4 overflow-y-auto max-h-full">
+            <h2 class="text-3xl font-bold text-orange-800 mb-4 border-b pb-2">📚 ¡Bienvenido al Laboratorio de Panadería!</h2>
+
+            <h3 class="text-xl font-semibold text-gray-700 mt-4">Objetivo:</h3>
+            <p class="text-gray-600">Manipular la fermentación de la masa para cumplir con las metas de volumen (CO₂) y sabor (Ácidos Orgánicos) de la orden, logrando la **máxima precisión en temperatura y tiempo**.</p>
+
+            <h3 class="text-xl font-semibold text-gray-700 mt-4">La Ciencia del Pan: La Fermentación Alcohólica</h3>
+            <div class="bg-gray-50 p-3 rounded-lg border border-gray-200 mt-2 text-sm">
+                <p class="font-bold text-red-600">Reacción Central:</p>
+                <p class="font-mono text-gray-700 mt-1">Glucosa (Azúcares de Harina) $\xrightarrow{\text{Levadura}}$ Etanol + **CO₂** + Energía</p>
+                <p class="font-bold text-green-600 mt-2">Subproductos y Temperatura:</p>
+                <ul class="list-disc list-inside ml-4 space-y-1">
+                    <li><span class="font-semibold">Dióxido de Carbono (CO₂):</span> Produce las burbujas que hacen que la masa suba (volumen). La levadura es más activa y produce más CO₂ a temperaturas **altas** (30°C - 35°C), pero la masa se agota rápido.</li>
+                    <li><span class="font-semibold">Ácidos Orgánicos (Láctico y Acético):</span> Son los que dan el sabor complejo y "ácido" (sabor *sourdough*). Se desarrollan por bacterias y se favorecen con temperaturas **bajas** (18°C - 24°C) y **tiempos prolongados**.</li>
+                </ul>
+                <p class="mt-2 text-sm italic">Tu reto es balancear estos dos subproductos según lo que pide el cliente.</p>
+            </div>
+
+            <h3 class="text-xl font-semibold text-gray-700 mt-4">Reglamento de Producción:</h3>
+            <ol class="list-decimal list-inside ml-4 mt-2 space-y-2 text-gray-700 font-bold">
+                <li><span class="text-red-700">Apunta a la Precisión Térmica:</span> Debes mantener la temperatura de la cámara **lo más cerca posible** al punto ideal de la orden. ¡Cada grado importa!</li>
+                <li><span class="text-purple-700">Controla el Tiempo con Rigor:</span> Detén el proceso con **Hornear y Entregar** antes de que la masa se pase de tiempo y colapse por sobre-fermentación (la levadura se queda sin alimento o la estructura se rompe).</li>
+                <li>Observa cómo la masa sube (producción de CO₂). El color te indicará si estás en la zona fría (azul), óptima (verde) o caliente (rojo).</li>
+            </ol>
+            
+            <!-- Imagen de diagrama de fermentación (Criterio: Información clara y completa) -->
+            <img 
+                src="https://i.pinimg.com/1200x/4d/cb/68/4dcb68211ca65c5c47feaf9a33481237.jpg" 
+                alt="Diagrama de Fermentación de Masa Madre" 
+                class="w-full h-auto rounded-lg shadow-xl my-6 mx-auto object-cover"
+                onerror="this.onerror=null; this.src='https://placehold.co/500x300/e0e0e0/333333?text=Diagrama+Fermentacion'"
+            >
+            <!-- SECCIÓN NUEVA: Compartir -->
+            <h3 class="text-xl font-semibold text-gray-700 mt-6">🚀 Compartir el Juego</h3>
+            <p class="text-gray-600">Para que tus compañeros jueguen, solo tienen que acceder al enlace de esta página en su navegador. ¡Es totalmente compatible con móviles!</p>
+            <div class="flex flex-col items-center justify-center p-4 bg-yellow-50 rounded-lg mt-3">
+                <p class="font-bold text-lg text-amber-700 mb-2">¡Escanea para Jugar!</p>
+                 <!-- Imagen QR Placeholder: No generamos QR real, pero se simula la imagen -->
+                <img 
+                    src="https://placehold.co/120x120/a16207/ffffff?text=QR+CODE"
+                    alt="Código QR del Juego" 
+                    class="w-32 h-32 rounded-lg"
+                >
+            </div>
+            <!-- FIN SECCIÓN NUEVA -->
+
+            <button id="close-instructions" class="game-button bg-orange-600 hover:bg-orange-700 text-white mt-6 w-full shadow-orange-700/50">
+                Cerrar Instrucciones
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // --- Variables de Estado del Juego ---
+        let currentTemp = 25; // Temperatura inicial (°C)
+        let gameRunning = false;
+        let doughRise = 10; // 10% de altura inicial
+        let gameTimer = null;
+        let timeElapsed = 0;
+        let currentOrder = null;
+
+        // --- Variables de Música y Audio ---
+        let isMusicPlaying = false;
+        let synth;
+        let loop;
+        /* Melodía basada en el tema de Papa's Pizzeria (simplificado) */
+        const notes = ["G4", "D5", "B4", "A4", "G4", "E4", "C4", "D4"]; 
+        let noteIndex = 0;
+
+        // --- Elementos del DOM ---
+        const tempDisplay = document.getElementById('temp-display');
+        const timeDisplay = document.getElementById('time-display');
+        const doughElement = document.getElementById('dough');
+        const newOrderBtn = document.getElementById('new-order-btn');
+        const stopBtn = document.getElementById('stop-btn');
+        const resultFeedback = document.getElementById('result-feedback');
+        // ELEMENTOS IMAGEN
+        const doughImage = document.getElementById('dough-image');
+        const resultImage = document.getElementById('result-image');
+        const tempUpBtn = document.getElementById('temp-up');
+        const tempDownBtn = document.getElementById('temp-down');
+        const musicToggleBtn = document.getElementById('music-toggle-btn'); 
+        const closeInstructionsBtn = document.getElementById('close-instructions');
+
+        // --- URLs de imágenes fijas para claridad y la solicitud del usuario ---
+        const IMAGE_SOURDOUGH = 'https://i.pinimg.com/1200x/98/fd/77/98fd7783325f91240b58d8f5b7865000.jpg'; // Pan rústico (Sourdough)
+        const IMAGE_PIZZA = 'https://i.pinimg.com/736x/01/25/ec/0125ec6006f74629190c3b39f2d2de90.jpg'; // Pan de molde para Pizza/Pan blanco
+        const IMAGE_BRIOCHE = 'https://i.pinimg.com/736x/d6/74/01/d67401244796bc049560559a5f7cbc7c.jpg'; // Brioche/Pan dulce
+        
+        const HAPPY_CLIENT_IMAGE = 'https://i.pinimg.com/736x/2b/23/f2/2b23f2c5c87eb7b0b8011480defd3036.jpg'; // Cliente feliz
+        const ACCEPTABLE_IMAGE = 'https://i.pinimg.com/736x/52/3e/5d/523e5d04eaa96607885db50c00ec4023.jpg'; // Pan aceptable
+        const ERROR_IMAGE = 'https://i.pinimg.com/1200x/95/90/1a/95901ae8052a6b47f7bf4a903480cfd1.jpg'; // Pan fallido
+
+
+        // Definiciones de Órdenes (Relación Contenido-Juego)
+        const orders = [
+            { 
+                name: "Masa de Pizza Rápida 🍕",
+                temp_optimal: 32, 
+                temp_range: 2, // Rango de tolerancia más estricto
+                time_max: 25, 
+                goal_rise: 80, 
+                goal_acid: 15, // Poco ácido, mucho volumen
+                image_url: IMAGE_PIZZA, 
+            },
+            { 
+                name: "Masa Madre (Sourdough) 🥖",
+                temp_optimal: 20, 
+                temp_range: 3, // Rango de tolerancia más estricto
+                time_max: 45, // Más tiempo para desarrollar sabor
+                goal_rise: 50, 
+                goal_acid: 85, // Mucho ácido, volumen moderado
+                image_url: IMAGE_SOURDOUGH, 
+            },
+            { 
+                name: "Masa de Brioche (Dulce) 🥐",
+                temp_optimal: 28, 
+                temp_range: 2, // Rango de tolerancia más estricto
+                time_max: 30, 
+                goal_rise: 65,
+                goal_acid: 35, 
+                image_url: IMAGE_BRIOCHE, 
+            }
+        ];
+
+        // --- Lógica de Música (Tone.js) ---
+
+        function startMusic() {
+            if (isMusicPlaying) return;
+
+            // Inicializar Tone.js (requiere interacción del usuario)
+            Tone.start();
+
+            // 1. Crear el sintetizador (Melodía alegre)
+            synth = new Tone.PolySynth(Tone.Synth, {
+                oscillator: { type: "square" }, // Tono de juego retro
+                envelope: { attack: 0.05, decay: 0.1, sustain: 0.2, release: 0.8 },
+            }).toDestination();
+            synth.volume.value = -12; // Volumen más bajo para música de fondo
+
+            // 2. Crear el loop (Ritmo de corcheas rápido)
+            loop = new Tone.Loop(time => {
+                let note = notes[noteIndex % notes.length];
+                // El 8n aquí es tanto la duración de la nota como el intervalo del loop
+                synth.triggerAttackRelease(note, "8n", time); 
+                noteIndex++;
+            }, "8n").start(0); 
+
+            // 3. Iniciar el transporte
+            Tone.Transport.bpm.value = 150; // Velocidad ajustada para un aire de "Papa's"
+            Tone.Transport.start();
+            isMusicPlaying = true;
+            musicToggleBtn.textContent = '🎵 Música ON';
+        }
+
+        function toggleMusic() {
+            if (!isMusicPlaying) {
+                startMusic();
+                return;
+            }
+
+            if (Tone.Transport.state === 'started') {
+                Tone.Transport.pause();
+                musicToggleBtn.textContent = '🔇 Música OFF';
+                musicToggleBtn.classList.remove('bg-teal-500');
+                musicToggleBtn.classList.add('bg-gray-500');
+            } else {
+                Tone.Transport.start();
+                musicToggleBtn.textContent = '🎵 Música ON';
+                musicToggleBtn.classList.remove('bg-gray-500');
+                musicToggleBtn.classList.add('bg-teal-500');
+            }
+        }
+        
+        // --- Lógica de Juego ---
+
+        // Función para generar una nueva orden
+        function generateNewOrder() {
+            startMusic();
+            // Seleccionamos una orden al azar y la clonamos
+            const randomIndex = Math.floor(Math.random() * orders.length);
+            currentOrder = JSON.parse(JSON.stringify(orders[randomIndex]));
+            
+            document.getElementById('dough-type').textContent = currentOrder.name;
+            // Se muestra el rango estricto de temperatura
+            document.getElementById('target-temp').textContent = `${currentOrder.temp_optimal}°C (±${currentOrder.temp_range}°C)`;
+            document.getElementById('target-time').textContent = `${currentOrder.time_max}s`;
+            
+            // ASIGNAR LA URL DE LA IMAGEN DENTRO DE LA MASA 
+            doughImage.src = currentOrder.image_url;
+            
+            startNewGame();
+        }
+
+        // Función de inicio de juego
+        function startNewGame() {
+            if (!currentOrder) { generateNewOrder(); return; }
+
+            if (gameRunning) return;
+            
+            // Reiniciar estado
+            currentTemp = 25;
+            doughRise = 10; 
+            timeElapsed = 0;
+            gameRunning = true;
+            resultFeedback.classList.add('hidden');
+            resultImage.style.display = 'none'; // Ocultar imagen de resultado
+            
+            newOrderBtn.disabled = true;
+            stopBtn.disabled = false;
+            tempUpBtn.disabled = false;
+            tempDownBtn.disabled = false;
+            
+            // Inicia el ciclo del juego cada segundo
+            gameTimer = setInterval(gameTick, 1000);
+            updateUI();
+        }
+
+        // Función de actualización de la interfaz
+        function updateUI() {
+            tempDisplay.textContent = `${currentTemp}°C`;
+            timeDisplay.textContent = `${timeElapsed}s`;
+
+            // Altura de la Masa (Visualización del CO2)
+            doughElement.style.height = `${Math.min(doughRise, 100)}%`;
+
+            // Retroalimentación visual de la temperatura (Color y opacidad de la imagen)
+            let tempDiff = Math.abs(currentTemp - currentOrder.temp_optimal);
+            
+            if (currentTemp > currentOrder.temp_optimal + currentOrder.temp_range + 5) {
+                // MUY CALIENTE: Muerte/Inhibición
+                doughElement.style.backgroundColor = '#ef4444'; // Rojo Fuerte (Pelígro)
+                doughImage.style.opacity = '1.0';
+            } else if (tempDiff <= currentOrder.temp_range) {
+                // Zona Óptima: Verde
+                doughElement.style.backgroundColor = '#10b981'; // Verde (Óptimo)
+                doughImage.style.opacity = '1.0';
+            } else if (currentTemp < currentOrder.temp_optimal) {
+                // Frío: Azul (Lento, pero seguro para ácidos)
+                doughElement.style.backgroundColor = '#3b82f6'; 
+                doughImage.style.opacity = '0.5';
+            } else {
+                 // Demasiado caliente, pero no peligroso: Amarillo
+                 doughElement.style.backgroundColor = '#fde68a'; 
+                 doughImage.style.opacity = '0.8';
+            }
+        }
+
+        // Lógica de Fermentación (Tick de 1 segundo)
+        function gameTick() {
+            if (!gameRunning || !currentOrder) return;
+
+            timeElapsed++;
+
+            // 1. Tasa de Producción de CO2 y Ácidos
+            let co2Rate = 0;
+            let acidRate = 0;
+            let tempDiff = Math.abs(currentTemp - currentOrder.temp_optimal);
+            let timeFactor = timeElapsed / currentOrder.time_max; // Factor de tiempo (de 0 a 1)
+            
+            // Las tasas de fermentación dependen de la temperatura
+            if (tempDiff <= currentOrder.temp_range) {
+                // Zona Óptima: Producción equilibrada y buena
+                co2Rate = 3;
+                acidRate = 3 * (1 - timeFactor * 0.5); // Ácidos bajan un poco si el tiempo se excede
+            } else if (currentTemp > currentOrder.temp_optimal) {
+                // Caliente: Más CO2 al principio, menos ácidos
+                co2Rate = 4 * (1 - timeFactor * 0.3); // CO2 pico, luego baja
+                acidRate = 1;
+            } else {
+                // Frío: Menos CO2, más ácidos (ideal para Sourdough)
+                co2Rate = 1;
+                acidRate = 5 * timeFactor; 
+            }
+
+            // Aplicar el aumento de volumen
+            doughRise = Math.max(10, doughRise + co2Rate);
+
+            // 2. Control de tiempo máximo (Sobrefermentación - Mayor penalización)
+            if (timeElapsed > currentOrder.time_max) {
+                // Si pasa el tiempo, la masa colapsa rápidamente
+                doughRise = Math.max(10, doughRise - 5); // Penalización más fuerte
+                if (timeElapsed >= currentOrder.time_max + 5) {
+                    stopFermentation(true); // Auto-detener después de 5 segundos de colapso
+                }
+            }
+
+            updateUI();
+        }
+
+        // Función de detención y análisis (Retroalimentación)
+        function stopFermentation(autoStop = false) {
+            if (!gameRunning || !currentOrder) return;
+
+            clearInterval(gameTimer);
+            gameRunning = false;
+            
+            newOrderBtn.disabled = false;
+            stopBtn.disabled = true;
+            tempUpBtn.disabled = true;
+            tempDownBtn.disabled = true;
+
+            // 1. Cálculo de Calidad CO2 (Volumen/Gasificación)
+            let finalRise = Math.min(doughRise, 100);
+            let co2Quality = 100 - Math.abs(finalRise - currentOrder.goal_rise);
+            co2Quality = Math.max(0, co2Quality);
+
+            // 2. Cálculo de Calidad Ácidos (Sabor/Acidez)
+            // Se evalúa la precisión del tiempo
+            let timeAccuracy = 100 - (Math.abs(timeElapsed - currentOrder.time_max) / currentOrder.time_max) * 100;
+            timeAccuracy = Math.max(0, timeAccuracy); // Precisión entre 0 y 100
+
+            // La calidad del ácido depende de la precisión del tiempo y la temperatura
+            let acidQuality;
+            
+            if (currentOrder.goal_acid > 50) {
+                // Sourdough: Calidad de ácido ligada a tiempo (mucho tiempo = mucho ácido)
+                acidQuality = timeAccuracy;
+            } else {
+                // Pan Rápido: Calidad de ácido ligada a evitar el exceso de tiempo (poco tiempo = poco ácido)
+                // Se penaliza si el tiempo se excede mucho, pero se premia si se mantiene bajo.
+                acidQuality = (timeElapsed < currentOrder.time_max) ? timeAccuracy : 100 - (timeElapsed - currentOrder.time_max);
+                acidQuality = Math.max(0, acidQuality);
+            }
+            
+            // 3. Calidad de Temperatura (Precisión)
+            let tempQuality = 100 - (Math.abs(currentTemp - currentOrder.temp_optimal) / 10) * 100; // Gran penalización por cada grado fuera
+            tempQuality = Math.max(0, tempQuality);
+
+
+            // Calificación Final: Balance entre CO2, Ácidos/Tiempo y Temp
+            // Peso: 40% CO2, 30% Ácidos/Tiempo, 30% Temp
+            let finalScore = (co2Quality * 0.40) + (acidQuality * 0.30) + (tempQuality * 0.30);
+            finalScore = Math.max(0, Math.min(finalScore, 100));
+
+            // Retroalimentación Didáctica y Asignación de Imagen
+            let message = "";
+            let colorClass = "";
+            let imageUrl = "";
+
+            document.getElementById('co2-result').textContent = `${co2Quality.toFixed(0)}/100 (Volumen)`;
+            document.getElementById('acid-result').textContent = `${acidQuality.toFixed(0)}/100 (Sabor/Precisión Tiempo)`;
+            
+            if (finalScore >= 85) {
+                message = `¡Cliente Feliz! Pan 5 Estrellas. ¡Dominaste la fermentación y la precisión! 🌟`;
+                colorClass = "bg-green-100 text-green-700";
+                // Imagen: Cliente Feliz
+                imageUrl = HAPPY_CLIENT_IMAGE; 
+            } else if (finalScore >= 60) {
+                message = `¡Buen Trabajo! El Pan es Aceptable, pero la precisión en tiempo o temperatura debe mejorar.`;
+                colorClass = "bg-yellow-100 text-yellow-700";
+                // Imagen: Pan Aceptable
+                imageUrl = ACCEPTABLE_IMAGE; 
+            } else {
+                // Mensaje actualizado
+                message = `¡Error Crítico de Proceso! El Pan es Inaceptable. Fallo en el control de Temperatura o Tiempo.`;
+                colorClass = "bg-red-100 text-red-700";
+                // Imagen: Pan Fallido
+                imageUrl = ERROR_IMAGE; 
+            }
+
+            if (autoStop) {
+                 message += "\n*¡ALERTA! El pan colapsó por Sobre-Fermentación. Debiste hornear antes.*";
+            }
+
+            // Asignar la imagen de resultado y hacer visible la sección.
+            resultImage.src = imageUrl;
+            resultImage.style.display = 'block';
+
+            document.getElementById('final-message').textContent = message;
+            document.getElementById('final-message').className = `text-2xl font-extrabold mt-6 text-center p-3 rounded-lg ${colorClass} border-2`;
+            
+            resultFeedback.classList.remove('hidden');
+        }
+
+        // --- Manejadores de Eventos ---
+        
+        // Botones de Temperatura
+        document.getElementById('temp-up').addEventListener('click', () => {
+            if (!gameRunning) return;
+            currentTemp = Math.min(currentTemp + 1, 40); 
+            updateUI();
+        });
+
+        document.getElementById('temp-down').addEventListener('click', () => {
+            if (!gameRunning) return;
+            currentTemp = Math.max(currentTemp - 1, 15); 
+            updateUI();
+        });
+
+        // Botones de Control de Juego
+        newOrderBtn.addEventListener('click', generateNewOrder);
+        stopBtn.addEventListener('click', () => stopFermentation(false));
+        musicToggleBtn.addEventListener('click', toggleMusic);
+
+        // Modal de Instrucciones
+        document.getElementById('show-instructions').addEventListener('click', () => {
+            document.getElementById('instructions-modal').classList.remove('hidden');
+        });
+
+        closeInstructionsBtn.addEventListener('click', () => {
+            document.getElementById('instructions-modal').classList.add('hidden');
+            startMusic(); // Inicia la música con la primera interacción
+        });
+
+        // Inicialización
+        document.addEventListener('DOMContentLoaded', () => {
+            document.getElementById('instructions-modal').classList.remove('hidden'); // Muestra instrucciones al cargar
+            generateNewOrder(); // Carga la primera orden (pero no la inicia)
+            updateUI();
+        });
+    </script>
+</body>
+</html>
